@@ -1,0 +1,7 @@
+data/
+wandb/
+__pycache__/
+*.pyc
+.venv/
+venv/
+best_model.pt

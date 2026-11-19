@@ -1,0 +1,6 @@
+torch>=2.0
+torchvision>=0.15
+wandb>=0.17
+wandb-workspaces>=0.1.8
+scikit-learn>=1.2
+numpy

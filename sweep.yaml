@@ -1,0 +1,25 @@
+# W&B hyperparameter sweep. Run with:
+#   wandb sweep sweep.yaml
+#   wandb agent <entity>/mnist-mlops/<sweep-id> --count 8
+program: train.py
+# No ${args}: sweep values are injected through wandb.config instead of the CLI
+command:
+  - ${env}
+  - python
+  - ${program}
+project: mnist-mlops
+method: random
+metric:
+  name: val/accuracy
+  goal: maximize
+parameters:
+  learning_rate:
+    values: [0.01, 0.003, 0.001]
+  batch_size:
+    values: [64, 128]
+  dropout_rate:
+    values: [0.0, 0.2, 0.4]
+  hidden_layers:
+    values: [[], [128, 64], [256, 128], [512, 256, 128]]
+  epochs:
+    value: 10
