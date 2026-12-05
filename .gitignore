@@ -5,3 +5,4 @@ __pycache__/
 .venv/
 venv/
 best_model.pt
+checkpoints/
