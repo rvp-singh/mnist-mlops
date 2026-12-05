@@ -7,7 +7,7 @@ This project implements an end-to-end machine learning pipeline for handwritten 
 
 Weights & Biases (W&B) is used for experiment tracking, performance monitoring, model versioning, and automated report generation.
 
-The selected trained model is deployed using FastAPI and Docker. GitHub Actions automates testing, Docker image building, and publishing to GitHub Container Registry (GHCR). Continuous deployment is implemented on Jetstream2 using Cron, with health checks and rollback protection.
+The selected trained model is deployed using FastAPI and Docker. GitHub Actions automates testing, Docker image building, and publishing to GitHub Container Registry (GHCR). Continuous deployment is implemented through GitHub Actions and SSH on Jetstream2, with health checks and rollback protection.
 
 ## Project Links
 
@@ -432,9 +432,9 @@ The deployment pipeline includes:
 | Automated testing | Pytest |
 | Continuous integration | GitHub Actions |
 | Container registry | GitHub Container Registry |
-| Continuous deployment | Bash and Cron |
+| Continuous deployment | GitHub Actions, SSH and Bash |
 | Inference device | CPU |
-| API version | 1.0.1 |
+| API version | 1.0.2 |
 
 CPU-based inference was selected because the trained MNIST classifier is relatively small and does not require GPU acceleration for this deployment.
 
@@ -857,7 +857,7 @@ The workflow is triggered by:
 - Pull requests targeting the main branch
 - Manual workflow execution
 
-The workflow consists of two jobs.
+The workflow consists of three jobs.
 
 ### Job 1: Automated Testing
 
@@ -884,6 +884,18 @@ The published image is tagged using:
 - Git commit SHA
 
 This provides a latest release reference and commit-specific image versions.
+
+### Job 3: Deploy to Jetstream2
+
+1. Configure SSH authentication using GitHub secrets.
+2. Connect to the Jetstream2 VM.
+3. Execute scripts/deploy.sh.
+4. Pull the latest Docker image from GHCR.
+5. Replace the existing container.
+6. Verify application health.
+7. Clean up temporary SSH credentials.
+
+Deployment runs after successful testing and image publishing.
 
 ## 14. GitHub Container Registry
 
@@ -919,245 +931,66 @@ The GitHub-generated image was successfully downloaded, started, and tested on J
 
 ## 15. Continuous Deployment on Jetstream2
 
-Continuous deployment is implemented using a pull-based deployment approach.
+GitHub Actions connects to Jetstream2 using secure SSH authentication and executes scripts/deploy.sh.
 
-GitHub Actions automatically publishes the Docker image to GHCR. A scheduled deployment script running on Jetstream2 checks for updated images every five minutes.
+The deployment script:
 
-The deployment script is located at:
+- Pulls the latest Docker image from GHCR.
+- Compares the current and latest image IDs.
+- Preserves the previous container as a backup.
+- Replaces the container when an update is required.
+- Verifies application health.
+- Restores the previous container if deployment fails.
 
-`scripts/deploy.sh`
+Rollback protection is implemented but has not been experimentally tested.
 
-### Deployment Script Functionality
+## 16. Automatic Deployment Trigger
 
-The script performs the following operations:
+Every push to the main branch triggers automated testing, image publishing, and deployment.
 
-1. Prevent overlapping deployment executions using a file lock.
-2. Download the latest Docker image from GHCR.
-3. Identify the current running image.
-4. Compare the current and latest Docker image IDs.
-5. Skip deployment if the current image is up to date and healthy.
-6. Stop and preserve the previous container before replacement.
-7. Start the updated container.
-8. Perform application health checks.
-9. Remove the backup container after successful deployment.
-10. Attempt to restore the previous container if deployment fails.
+The following GitHub repository secrets are configured:
 
-The deployment script manages only the MNIST container named mnist-api-ghcr.
+- DEPLOY_HOST
+- DEPLOY_USER
+- DEPLOY_SSH_KEY
+- DEPLOY_KNOWN_HOSTS
 
-Other existing containers on Jetstream2 are not modified.
-
-### Run the Deployment Script Manually
-
-Make the script executable:
-
-```bash
-chmod +x scripts/deploy.sh
-```
-
-Check the script syntax:
-
-```bash
-bash -n scripts/deploy.sh
-```
-
-Run the deployment script:
-
-```bash
-./scripts/deploy.sh
-```
-
-If the application is already running the latest image, the script reports:
-
-```text
-Application is already up to date and healthy.
-```
-
-## 16. Automatic Deployment Scheduling
-
-Cron is used to execute the deployment script every five minutes.
-
-Create a directory for deployment logs:
-
-```bash
-mkdir -p "$HOME/mnist-deployment-logs"
-```
-
-Open the user crontab:
-
-```bash
-crontab -e
-```
-
-Add the following entry as a single line:
-
-```cron
-*/5 * * * * /bin/bash /absolute/path/to/mnist-mlops/scripts/deploy.sh >> "$HOME/mnist-deployment-logs/deploy.log" 2>&1
-```
-
-Replace the example repository path with the actual absolute path on the deployment server.
-
-The deployment server must have Docker, Bash, Curl, Flock, and Cron available. The user running the script must have Docker access.
-
-Verify the Cron service:
-
-```bash
-systemctl is-active cron
-```
-
-Verify the scheduled task:
-
-```bash
-crontab -l
-```
-
-Monitor deployment logs:
-
-```bash
-tail -n 40 "$HOME/mnist-deployment-logs/deploy.log"
-```
-
-The scheduled script automatically checks for updated images without requiring direct SSH access from GitHub Actions.
+Cron was previously used to check for updates every five minutes. It is now disabled because GitHub Actions triggers deployment directly.
 
 ## 17. CI/CD Pipeline Architecture
 
-```text
-Developer Pushes Code to GitHub
-              |
-              v
-       GitHub Actions
-              |
-              v
-      Install Dependencies
-              |
-              v
-       Run Pytest Tests
-              |
-              v
-      Build Docker Image
-              |
-              v
-      Publish Image to GHCR
-              |
-              v
-     Jetstream2 Cron Scheduler
-              |
-              v
-      Pull Latest Docker Image
-              |
-              v
-       Compare Image IDs
-              |
-       +------+------+
-       |             |
-   Same Image     New Image
-       |             |
-       v             v
-  Check Health   Backup Old Container
-       |             |
-       |             v
-       |        Deploy New Container
-       |             |
-       |             v
-       |        Application Health Check
-       |             |
-       |      +------+------+
-       |      |             |
-       |   Healthy        Failed
-       |      |             |
-       |      v             v
-       |   Complete      Attempt Rollback
-       |   Deployment
-       |      |
-       +------+
-              |
-              v
-      FastAPI Prediction Service
-```
+1. Push code to GitHub.
+2. Run automated Pytest tests.
+3. Build and publish the Docker image to GHCR.
+4. Connect to Jetstream2 through SSH.
+5. Execute the deployment script.
+6. Replace the Docker container.
+7. Verify application health.
 
 ## 18. CI/CD Verification
 
-The CI/CD pipeline was verified through three successful GitHub Actions workflow runs.
+The API version was initially updated from 1.0.0 to 1.0.1 using Cron-based deployment.
 
-| Workflow | Result |
+After disabling Cron, the API version was updated from 1.0.1 to 1.0.2 to verify independent GitHub Actions deployment.
+
+| Verification | Result |
 |---|---|
-| Initial FastAPI, Docker, and CI pipeline | Passed |
-| Automated deployment script update | Passed |
-| API version update | Passed |
+| GitHub Actions workflow | Run 6 |
+| Workflow status | Success |
+| Workflow duration | 3 minutes 9 seconds |
+| Automated tests | 10/10 passed |
+| Direct SSH deployment | Successful |
+| Container replacement | Successful |
+| API version | 1.0.2 |
+| Application health | Healthy |
+| Model loaded | True |
+| Input image | digit_7.png |
+| Predicted digit | 7 |
+| Reported confidence | 100% |
 
-Workflow execution history:
+Workflow: https://github.com/rvp-singh/mnist-mlops/actions/runs/47497659928
 
-https://github.com/rvp-singh/mnist-mlops/actions
-
-Initial successful workflow:
-
-https://github.com/rvp-singh/mnist-mlops/actions/runs/47486870795
-
-### Automatic Deployment Experiment
-
-To verify continuous deployment, the FastAPI application version was changed from 1.0.0 to 1.0.1.
-
-The updated source code was committed and pushed to GitHub.
-
-GitHub Actions automatically:
-
-1. Installed dependencies.
-2. Ran the automated tests.
-3. Built a new Docker image.
-4. Published the updated image to GHCR.
-
-The scheduled Jetstream2 deployment script automatically:
-
-1. Downloaded the updated Docker image.
-2. Detected the changed image ID.
-3. Replaced the running MNIST container.
-4. Verified application health.
-5. Removed the previous backup container.
-
-No manual container restart was performed during this deployment experiment.
-
-### Docker Image Version Verification
-
-| Parameter | Image ID prefix |
-|---|---|
-| Previous deployed image | 5fcde983281f |
-| Updated deployed image | 7d59f780da35 |
-
-The changed image ID confirmed that the running container was automatically replaced.
-
-### Deployment Log
-
-The deployment log recorded:
-
-```text
-Deploying latest image...
-Deployment successful.
-```
-
-The following scheduled execution confirmed:
-
-```text
-Application is already up to date and healthy.
-```
-
-Temporary connection reset messages occurred while the new application was starting. The subsequent health check passed successfully.
-
-### API Version Verification
-
-The deployed API version was verified using:
-
-```bash
-curl --noproxy '*' -fsS \
-  http://127.0.0.1:8002/openapi.json | \
-  python -c "import sys,json; print(json.load(sys.stdin)['info']['version'])"
-```
-
-Verified output:
-
-```text
-1.0.1
-```
-
-The version was also verified inside the running Docker container and through the Swagger interface.
+These results confirm automatic deployment without Cron or manual container replacement.
 
 ## 19. Final Deployment Verification
 
@@ -1197,13 +1030,14 @@ http://localhost:8002/docs
 | FastAPI deployment | Successful |
 | Automated API tests | 10/10 passed |
 | Docker prediction testing | 10/10 correct |
-| GitHub Actions verification runs | 3/3 passed |
+| GitHub Actions verification runs | 6 successful runs |
 | Docker image publishing | Successful |
 | GHCR image download | Successful |
-| Cron scheduling | Successful |
+| Direct SSH deployment | Successful |
+| Cron scheduling | Previously tested; currently disabled |
 | Automatic container replacement | Successful |
 | Application health | Healthy |
-| Deployed API version | 1.0.1 |
+| Deployed API version | 1.0.2 |
 | Swagger accessibility | Successful |
 | Final input image | digit_7.png |
 | Actual digit | 7 |
@@ -1238,8 +1072,8 @@ For browser access from a remote computer, forward the corresponding port using 
 - Docker inference runs on the CPU.
 - Container replacement may cause brief application downtime.
 - Rollback protection is implemented but has not been experimentally tested.
-- Continuous deployment requires the Jetstream2 VM and Cron service to remain active.
-- The deployment script checks for updates every five minutes rather than deploying immediately after a GitHub push.
+- Continuous deployment requires the Jetstream2 VM, SSH service, and Docker service to remain available.
+- Deployment requires valid GitHub Actions secrets and network connectivity to Jetstream2.
 - The Dockerized application is bound to localhost and is not configured as a public production service.
 - Python dependencies are not fully version-pinned.
 - Swagger does not define an explicit prediction response schema, although the actual JSON prediction response has been verified.
@@ -1253,9 +1087,9 @@ All ten automated API tests passed, and both the original FastAPI application an
 
 GitHub Actions successfully automated testing, Docker image building, and image publishing to GitHub Container Registry.
 
-A pull-based continuous deployment mechanism was implemented on Jetstream2 using a Bash deployment script and Cron scheduling.
+Direct continuous deployment was implemented using GitHub Actions, SSH authentication, and a Bash deployment script on Jetstream2.
 
-The continuous deployment pipeline successfully updated the application from version 1.0.0 to 1.0.1 without a manual container restart.
+The deployment pipeline successfully updated the application from version 1.0.0 to 1.0.1 using Cron and subsequently from version 1.0.1 to 1.0.2 using direct GitHub Actions deployment with Cron disabled.
 
 The final deployed application was verified using health checks, terminal-based predictions, and the interactive Swagger interface.
 
