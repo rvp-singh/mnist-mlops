@@ -4,3 +4,11 @@ wandb>=0.17
 wandb-workspaces>=0.1.8
 scikit-learn>=1.2
 numpy
+
+# Module 3: Model Deployment
+fastapi
+uvicorn
+python-multipart
+pillow
+pytest
+httpx

@@ -1,0 +1,16 @@
+
+.git/
+.github/
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+data/
+wandb/
+checkpoints/
+best_model.pt
+.env
+.env.*
+.netrc

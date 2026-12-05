@@ -6,3 +6,4 @@ __pycache__/
 venv/
 best_model.pt
 checkpoints/
+.pytest_cache/
