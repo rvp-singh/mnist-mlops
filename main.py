@@ -14,7 +14,7 @@ from train import LogisticRegression
 app = FastAPI(
     title="MNIST Digit Classification API",
     description="Handwritten digit prediction using a trained PyTorch model",
-    version="1.0.0"
+    version="1.0.1"
 )
 
 
